@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>학교 복도 소음 측정 & 경고 시스템</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Noto Sans KR Font -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;600;700;900&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+        }
+        @keyframes pulse-fast {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.85; transform: scale(1.02); }
+        }
+        .warning-pulse {
+            animation: pulse-fast 0.6s infinite ease-in-out;
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.08);
+            backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.15);
+        }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between selection:bg-rose-500 selection:text-white">
+
+    <!-- Header -->
+    <header class="w-full px-6 py-4 flex justify-between items-center border-b border-slate-800/80 bg-slate-900/50 backdrop-blur-md sticky top-0 z-50">
+        <div class="flex items-center gap-3">
+            <div class="p-2.5 bg-indigo-600/20 text-indigo-400 rounded-xl border border-indigo-500/30">
+                <i class="fa-solid fa-volume-high text-xl"></i>
+            </div>
+            <div>
+                <h1 class="font-bold text-lg md:text-xl tracking-tight text-white flex items-center gap-2">
+                    복도 소음 관리 시스템
+                    <span id="statusBadge" class="text-xs px-2.5 py-0.5 rounded-full font-semibold bg-slate-800 text-slate-400 border border-slate-700">대기 중</span>
+                </h1>
+                <p class="text-xs text-slate-400">수업 중인 교실을 위한 복도 정숙 안내판</p>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2">
+            <button id="simModeBtn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 transition text-sm flex items-center gap-2 border border-slate-700">
+                <i class="fa-solid fa-flask"></i>
+                <span class="hidden sm:inline">가상 테스트</span>
+            </button>
+            <button id="fullscreenBtn" class="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 transition text-sm flex items-center gap-2 border border-slate-700">
+                <i class="fa-solid fa-expand"></i>
+                <span class="hidden sm:inline">전체화면</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        
+        <!-- Left / Top: Primary Noise Gauge Display (Hallway Monitor Screen) -->
+        <div id="mainDisplayCard" class="lg:col-span-8 glass-panel rounded-3xl p-6 md:p-10 flex flex-col items-center justify-between min-h-[480px] md:min-h-[580px] relative overflow-hidden transition-all duration-300">
+            
+            <!-- Warning Alert Flash Overlay (Hidden by default) -->
+            <div id="warningOverlay" class="absolute inset-0 bg-red-950/90 backdrop-blur-md z-20 flex flex-col items-center justify-center p-6 text-center opacity-0 pointer-events-none transition-opacity duration-300">
+                <div class="w-28 h-28 md:w-36 md:h-36 bg-rose-600 rounded-full flex items-center justify-center text-white mb-6 warning-pulse shadow-2xl shadow-rose-600/50">
+                    <i class="fa-solid fa-volume-xmark text-5xl md:text-7xl"></i>
+                </div>
+                <h2 class="text-4xl md:text-6xl font-black text-rose-200 mb-4 tracking-tight">쉿! 조용히 해주세요</h2>
+                <p class="text-xl md:text-2xl text-rose-100/90 font-medium max-w-xl">
+                    지금 옆 교실에서는 <span class="underline underline-offset-8 decoration-rose-400 font-bold">열심히 수업 중</span>입니다.<br>
+                    복도에서는 발걸음과 목소리를 줄여주세요!
+                </p>
+                <div class="mt-8 px-6 py-3 bg-rose-900/60 rounded-full border border-rose-500/40 text-rose-200 text-lg font-bold flex items-center gap-3">
+                    <i class="fa-solid fa-triangle-exclamation text-rose-400 animate-bounce"></i>
+                    현재 소음: <span id="overlayDbVal" class="text-white text-2xl font-extrabold">0</span> dB
+                </div>
+            </div>
+
+            <!-- Top Info Bar inside Card -->
+            <div class="w-full flex justify-between items-center z-10">
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-slate-600 inline-block" id="liveDot"></span>
+                    <span class="text-xs md:text-sm font-semibold uppercase tracking-wider text-slate-400" id="liveText">대기 상태</span>
+                </div>
+                <!-- Current Mode Indicator -->
+                <div class="bg-slate-900/80 border border-slate-700/80 px-4 py-1.5 rounded-full text-xs md:text-sm text-slate-300 flex items-center gap-2">
+                    <i class="fa-solid fa-clock text-indigo-400"></i>
+                    <span id="currentPresetLabel">현재 설정: 보통 (65 dB)</span>
+                </div>
+            </div>
+
+            <!-- Central dB Display -->
+            <div class="my-auto text-center z-10 flex flex-col items-center">
+                <!-- Large dB Number -->
+                <div class="relative inline-block">
+                    <span id="dbValue" class="text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter text-slate-600 transition-colors duration-200">
+                        00
+                    </span>
+                    <span class="text-2xl sm:text-3xl font-bold text-slate-400 ml-1">dB</span>
+                </div>
+
+                <!-- Status Text -->
+                <div id="statusMessage" class="mt-2 text-xl md:text-3xl font-bold text-slate-500 transition-colors duration-200">
+                    측정 시작 버튼을 눌러주세요 🎙️
+                </div>
+
+                <!-- Live Audio Visualizer Canvas -->
+                <div class="w-full max-w-md h-20 mt-6 rounded-2xl bg-slate-900/60 border border-slate-800 p-2 overflow-hidden flex items-center justify-center">
+                    <canvas id="visualizerCanvas" class="w-full h-full"></canvas>
+                </div>
+            </div>
+
+            <!-- Bottom Progress Gauge -->
+            <div class="w-full z-10">
+                <div class="flex justify-between text-xs md:text-sm text-slate-400 mb-2 font-medium">
+                    <span>30 dB (조용함)</span>
+                    <span id="thresholdMarkerText" class="text-amber-400 font-bold">기준: 65 dB</span>
+                    <span>100 dB (시끄러움)</span>
+                </div>
+                <div class="w-full h-4 bg-slate-900 rounded-full overflow-hidden p-0.5 border border-slate-800 relative">
+                    <!-- Progress Bar -->
+                    <div id="dbProgressBar" class="h-full bg-emerald-500 rounded-full transition-all duration-150 w-0"></div>
+                    <!-- Threshold Line Marker -->
+                    <div id="thresholdMarkerLine" class="absolute top-0 bottom-0 w-1 bg-amber-400 z-10 transition-all duration-300" style="left: 50%;"></div>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Right / Bottom: Control Panel & Settings -->
+        <div class="lg:col-span-4 flex flex-col gap-6">
+            
+            <!-- Mic Control Box -->
+            <div class="glass-panel rounded-3xl p-6 border border-slate-800">
+                <h3 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-sliders text-indigo-400"></i>
+                    측정기 제어 및 마이크
+                </h3>
+
+                <!-- Audio Input Selector -->
+                <div class="mb-4">
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">마이크 장치 선택</label>
+                    <select id="audioDeviceSelect" class="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 transition">
+                        <option value="">기본 마이크 (Default)</option>
+                    </select>
+                </div>
+
+                <!-- Start / Stop Microphone Button -->
+                <button id="toggleMicBtn" class="w-full py-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 text-white font-bold text-lg shadow-lg shadow-indigo-600/30 transition flex items-center justify-center gap-3 mb-3">
+                    <i class="fa-solid fa-microphone text-xl" id="micBtnIcon"></i>
+                    <span id="micBtnText">소음 측정 시작하기</span>
+                </button>
+
+                <!-- Fallback Simulation Mode Toggle Button -->
+                <button id="simToggleBtn" class="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 font-semibold text-xs border border-amber-500/30 transition flex items-center justify-center gap-2 mb-6">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i>
+                    <span>마이크 오류 시: 가상 소음 테스트 모드</span>
+                </button>
+
+                <!-- Preset Buttons -->
+                <div class="mb-6">
+                    <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">상황별 기준 소음 프리셋</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button data-preset="55" class="preset-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 text-center transition">
+                            시험/수업<br><span class="text-emerald-400 text-sm">55 dB</span>
+                        </button>
+                        <button data-preset="65" class="preset-btn active-preset px-3 py-2 rounded-xl bg-indigo-600/30 border border-indigo-500 text-xs font-semibold text-indigo-200 text-center transition">
+                            일반 쉬는시간<br><span class="text-amber-400 text-sm">65 dB</span>
+                        </button>
+                        <button data-preset="75" class="preset-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 text-center transition">
+                            점심시간<br><span class="text-rose-400 text-sm">75 dB</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Custom Threshold Slider -->
+                <div class="space-y-4">
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="thresholdRange" class="text-sm font-semibold text-slate-300">경고 기준 데시벨</label>
+                            <span id="thresholdValDisplay" class="text-sm font-extrabold text-amber-400 bg-amber-400/10 px-2 py-0.5 rounded-md border border-amber-400/20">65 dB</span>
+                        </div>
+                        <input type="range" id="thresholdRange" min="40" max="90" value="65" class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                    </div>
+
+                    <!-- Sensitivity Calibration -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label for="sensitivityRange" class="text-sm font-semibold text-slate-300">마이크 감도 보정</label>
+                            <span id="sensitivityValDisplay" class="text-sm font-bold text-slate-400">+0 dB</span>
+                        </div>
+                        <input type="range" id="sensitivityRange" min="-20" max="20" value="0" class="w-full h-2 bg-slate-800 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                        <p class="text-[11px] text-slate-500 mt-1">장치마다 마이크 감도가 다를 때 조정해 주세요.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Audio Warning Options Box -->
+            <div class="glass-panel rounded-3xl p-6 border border-slate-800">
+                <h3 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-bullhorn text-indigo-400"></i>
+                    소리 경고 옵션
+                </h3>
+
+                <div class="space-y-3">
+                    <!-- Voice Warning Toggle -->
+                    <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:bg-slate-900/90 transition">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-lg bg-indigo-500/20 text-indigo-400">
+                                <i class="fa-solid fa-comment-dots"></i>
+                            </div>
+                            <div>
+                                <div class="text-sm font-semibold text-slate-200">음성 경고 방송</div>
+                                <div class="text-xs text-slate-400">"쉿! 복도에서 조용히 해주세요" 안내 음성</div>
+                            </div>
+                        </div>
+                        <input type="checkbox" id="voiceToggle" class="w-5 h-5 accent-indigo-500 rounded cursor-pointer" checked>
+                    </label>
+
+                    <!-- Beep Tone Warning Toggle -->
+                    <label class="flex items-center justify-between p-3 rounded-2xl bg-slate-900/60 border border-slate-800 cursor-pointer hover:bg-slate-900/90 transition">
+                        <div class="flex items-center gap-3">
+                            <div class="p-2 rounded-lg bg-amber-500/20 text-amber-400">
+                                <i class="fa-solid fa-bell"></i>
+                            </div>
+                            <div>
+                                <div class="text-sm font-semibold text-slate-200">경고음 소리</div>
+                                <div class="text-xs text-slate-400">초과 시 부드러운 차임벨 울림</div>
+                            </div>
+                        </div>
+                        <input type="checkbox" id="chimeToggle" class="w-5 h-5 accent-indigo-500 rounded cursor-pointer" checked>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Today Statistics Card -->
+            <div class="glass-panel rounded-3xl p-6 border border-slate-800">
+                <h3 class="text-lg font-bold text-white mb-4 flex items-center gap-2">
+                    <i class="fa-solid fa-chart-simple text-indigo-400"></i>
+                    실시간 측정 통계
+                </h3>
+
+                <div class="grid grid-cols-3 gap-3 text-center">
+                    <div class="p-3 bg-slate-900/80 rounded-2xl border border-slate-800">
+                        <div class="text-xs text-slate-400 mb-1">최고 소음</div>
+                        <div id="statMaxDb" class="text-xl font-bold text-rose-400">0 <span class="text-xs">dB</span></div>
+                    </div>
+                    <div class="p-3 bg-slate-900/80 rounded-2xl border border-slate-800">
+                        <div class="text-xs text-slate-400 mb-1">평균 소음</div>
+                        <div id="statAvgDb" class="text-xl font-bold text-indigo-400">0 <span class="text-xs">dB</span></div>
+                    </div>
+                    <div class="p-3 bg-slate-900/80 rounded-2xl border border-slate-800">
+                        <div class="text-xs text-slate-400 mb-1">경고 횟수</div>
+                        <div id="statWarningCount" class="text-xl font-bold text-amber-400">0 <span class="text-xs">회</span></div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Error Diagnostic Modal -->
+    <div id="errorModal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-md z-50 flex items-center justify-center p-4 opacity-0 pointer-events-none transition-opacity duration-300">
+        <div class="bg-slate-900 border border-slate-700 max-w-lg w-full rounded-3xl p-6 shadow-2xl relative">
+            <div class="w-12 h-12 bg-rose-500/20 text-rose-400 rounded-2xl flex items-center justify-center text-2xl mb-4 border border-rose-500/30">
+                <i class="fa-solid fa-microphone-slash"></i>
+            </div>
+            <h3 class="text-xl font-bold text-white mb-2">마이크에 연결할 수 없습니다</h3>
+            <p class="text-sm text-slate-300 leading-relaxed mb-4">
+                브라우저에서 마이크 장치를 시작하지 못했습니다. 아래 해결 방법을 시도해 보세요:
+            </p>
+            <ul class="text-xs text-slate-400 space-y-2 mb-6 bg-slate-950 p-4 rounded-xl border border-slate-800">
+                <li class="flex items-start gap-2">
+                    <i class="fa-solid fa-circle-dot text-indigo-400 mt-0.5"></i>
+                    <span><strong>다른 앱 확인:</strong> Zoom, Teams, 카카오톡 등 마이크를 사용하는 다른 프로그램이 있다면 종료해 주세요.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <i class="fa-solid fa-circle-dot text-indigo-400 mt-0.5"></i>
+                    <span><strong>권한 허용:</strong> 주소창 옆 열쇠/자물쇠 아이콘을 눌러 마이크 접근 권한을 '허용'으로 변경하세요.</span>
+                </li>
+                <li class="flex items-start gap-2">
+                    <i class="fa-solid fa-circle-dot text-indigo-400 mt-0.5"></i>
+                    <span><strong>가상 테스트 모드:</strong> 마이크가 없는 경우 '가상 테스트 모드'를 사용하여 앱을 즉시 시연해 볼 수 있습니다.</span>
+                </li>
+            </ul>
+
+            <div class="flex gap-3">
+                <button id="useSimModeBtn" class="flex-1 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-sm transition">
+                    가상 소음 모드로 사용하기
+                </button>
+                <button id="closeModalBtn" class="px-5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold transition">
+                    닫기
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="w-full text-center py-4 text-xs text-slate-500 border-t border-slate-800/60 mt-6">
+        복도 소음 경고 시스템 &copy; School Noise Monitor • 학생들의 올바른 복도 통행 습관을 돕습니다.
+    </footer>
+
+    <!-- Notification Toast Modal -->
+    <div id="toast" class="fixed bottom-6 right-6 bg-slate-800 text-white px-5 py-3 rounded-2xl border border-slate-700 shadow-xl opacity-0 transition-all duration-300 pointer-events-none z-50 flex items-center gap-3">
+        <i class="fa-solid fa-circle-info text-indigo-400" id="toastIcon"></i>
+        <span id="toastMsg" class="text-sm font-medium">메시지 내용</span>
+    </div>
+
+    <script>
+        // System State Variables
+        let isMeasuring = false;
+        let isSimulation = false;
+        let audioContext = null;
+        let analyser = null;
+        let microphone = null;
+        let mediaStream = null;
+        let simInterval = null;
+        let animFrameId = null;
+
+        // Settings State
+        let thresholdDb = 65;
+        let sensitivityOffset = 0;
+        let voiceEnabled = true;
+        let chimeEnabled = true;
+
+        // Warning Debounce
+        let lastWarningTime = 0;
+        const WARNING_COOLDOWN_MS = 6000; // 6 seconds debounce for speech/sound
+
+        // Statistics Trackers
+        let maxDbRecorded = 0;
+        let dbHistory = [];
+        let warningCount = 0;
+
+        // DOM Elements
+        const toggleMicBtn = document.getElementById('toggleMicBtn');
+        const micBtnText = document.getElementById('micBtnText');
+        const micBtnIcon = document.getElementById('micBtnIcon');
+        const statusBadge = document.getElementById('statusBadge');
+        const dbValueEl = document.getElementById('dbValue');
+        const statusMessageEl = document.getElementById('statusMessage');
+        const dbProgressBar = document.getElementById('dbProgressBar');
+        const thresholdMarkerLine = document.getElementById('thresholdMarkerLine');
+        const thresholdMarkerText = document.getElementById('thresholdMarkerText');
+        const mainDisplayCard = document.getElementById('mainDisplayCard');
+        const warningOverlay = document.getElementById('warningOverlay');
+        const overlayDbVal = document.getElementById('overlayDbVal');
+        const liveDot = document.getElementById('liveDot');
+        const liveText = document.getElementById('liveText');
+        const audioDeviceSelect = document.getElementById('audioDeviceSelect');
+
+        // Modal & Buttons
+        const errorModal = document.getElementById('errorModal');
+        const closeModalBtn = document.getElementById('closeModalBtn');
+        const useSimModeBtn = document.getElementById('useSimModeBtn');
+        const simModeBtn = document.getElementById('simModeBtn');
+        const simToggleBtn = document.getElementById('simToggleBtn');
+
+        // Controls
+        const thresholdRange = document.getElementById('thresholdRange');
+        const thresholdValDisplay = document.getElementById('thresholdValDisplay');
+        const sensitivityRange = document.getElementById('sensitivityRange');
+        const sensitivityValDisplay = document.getElementById('sensitivityValDisplay');
+        const currentPresetLabel = document.getElementById('currentPresetLabel');
+        const voiceToggle = document.getElementById('voiceToggle');
+        const chimeToggle = document.getElementById('chimeToggle');
+        const fullscreenBtn = document.getElementById('fullscreenBtn');
+
+        // Stats DOM
+        const statMaxDb = document.getElementById('statMaxDb');
+        const statAvgDb = document.getElementById('statAvgDb');
+        const statWarningCount = document.getElementById('statWarningCount');
+
+        // Canvas Setup
+        const canvas = document.getElementById('visualizerCanvas');
+        const canvasCtx = canvas.getContext('2d');
+
+        // Populate Audio Devices
+        async function loadAudioDevices() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
+            try {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const audioInputs = devices.filter(device => device.kind === 'audioinput');
+                
+                audioDeviceSelect.innerHTML = '<option value="">기본 마이크 (Default)</option>';
+                audioInputs.forEach((device, index) => {
+                    const option = document.createElement('option');
+                    option.value = device.deviceId;
+                    option.text = device.label || `마이크 장치 ${index + 1}`;
+                    audioDeviceSelect.appendChild(option);
+                });
+            } catch (err) {
+                console.log("Devices enumeration error:", err);
+            }
+        }
+
+        // Start or Stop Measurement
+        toggleMicBtn.addEventListener('click', () => {
+            if (isMeasuring) {
+                stopMeasurement();
+            } else {
+                startMeasurement();
+            }
+        });
+
+        async function startMeasurement() {
+            isSimulation = false;
+            try {
+                // Audio Constraints with Fallbacks
+                const selectedDeviceId = audioDeviceSelect.value;
+                const audioConstraints = selectedDeviceId ? 
+                    { deviceId: { exact: selectedDeviceId } } : 
+                    { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
+                // Request microphone access
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints, video: false });
+                
+                // Initialize Web Audio Context safely
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') {
+                    await audioContext.resume();
+                }
+
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+                analyser.smoothingTimeConstant = 0.7;
+
+                microphone = audioContext.createMediaStreamSource(mediaStream);
+                microphone.connect(analyser);
+
+                isMeasuring = true;
+                updateUIMeasuringState(true, '실시간 마이크 측정 중');
+                showToast('마이크 소음 측정이 시작되었습니다.', 'success');
+
+                // Reload devices list now that permission is granted
+                loadAudioDevices();
+
+                // Start Visualizer and Audio Processing Loop
+                drawVisualizer();
+                processAudioLoop();
+
+            } catch (err) {
+                console.error("Microphone Access Error:", err);
+                openErrorModal();
+            }
+        }
+
+        // Virtual Simulation Mode
+        function startSimulationMode() {
+            stopMeasurement();
+            isSimulation = true;
+            isMeasuring = true;
+
+            updateUIMeasuringState(true, '가상 소음 테스트 중');
+            showToast('가상 테스트 모드가 시작되었습니다. (마이크 없이 동작)', 'info');
+
+            // Simulated sound generator loop
+            let currentSimDb = 45;
+            simInterval = setInterval(() => {
+                if (!isMeasuring) return;
+                
+                // Random fluctuation simulating walking, chatter, and occasional loud noise
+                const rand = Math.random();
+                if (rand > 0.88) {
+                    currentSimDb = Math.floor(Math.random() * 20) + 70; // Noise spike (70-90 dB)
+                } else if (rand > 0.5) {
+                    currentSimDb = Math.floor(Math.random() * 15) + 50; // Normal noise (50-65 dB)
+                } else {
+                    currentSimDb = Math.max(35, currentSimDb + (Math.floor(Math.random() * 7) - 3));
+                }
+
+                const clampedDb = Math.max(30, Math.min(100, currentSimDb + sensitivityOffset));
+                updateDisplay(clampedDb);
+                updateStats(clampedDb);
+                drawSimulatedVisualizer(clampedDb);
+
+            }, 200);
+        }
+
+        function stopMeasurement() {
+            isMeasuring = false;
+            isSimulation = false;
+
+            if (simInterval) clearInterval(simInterval);
+            if (mediaStream) {
+                mediaStream.getTracks().forEach(track => track.stop());
+            }
+            if (audioContext && audioContext.state !== 'closed') {
+                audioContext.close();
+            }
+
+            if (animFrameId) {
+                cancelAnimationFrame(animFrameId);
+            }
+
+            updateUIMeasuringState(false);
+            resetDisplayValues();
+            showToast('소음 측정이 중지되었습니다.', 'info');
+        }
+
+        function updateUIMeasuringState(active, labelText = '실시간 측정 중') {
+            if (active) {
+                toggleMicBtn.classList.remove('bg-indigo-600', 'hover:bg-indigo-500');
+                toggleMicBtn.classList.add('bg-rose-600', 'hover:bg-rose-500');
+                micBtnText.textContent = '측정 중지하기';
+                micBtnIcon.className = 'fa-solid fa-square text-xl';
+                
+                statusBadge.textContent = isSimulation ? '가상 모드' : '측정 중';
+                statusBadge.className = isSimulation ? 
+                    'text-xs px-2.5 py-0.5 rounded-full font-semibold bg-amber-500/20 text-amber-400 border border-amber-500/30' : 
+                    'text-xs px-2.5 py-0.5 rounded-full font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30';
+
+                liveDot.className = 'w-3 h-3 rounded-full bg-emerald-500 animate-ping inline-block';
+                liveText.textContent = labelText;
+            } else {
+                toggleMicBtn.classList.remove('bg-rose-600', 'hover:bg-rose-500');
+                toggleMicBtn.classList.add('bg-indigo-600', 'hover:bg-indigo-500');
+                micBtnText.textContent = '소음 측정 시작하기';
+                micBtnIcon.className = 'fa-solid fa-microphone text-xl';
+
+                statusBadge.textContent = '대기 중';
+                statusBadge.className = 'text-xs px-2.5 py-0.5 rounded-full font-semibold bg-slate-800 text-slate-400 border border-slate-700';
+
+                liveDot.className = 'w-3 h-3 rounded-full bg-slate-600 inline-block';
+                liveText.textContent = '측정 중지됨';
+            }
+        }
+
+        function resetDisplayValues() {
+            dbValueEl.textContent = '00';
+            dbValueEl.className = 'text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter text-slate-600';
+            statusMessageEl.textContent = '측정이 일시정지 되었습니다';
+            statusMessageEl.className = 'mt-2 text-xl md:text-3xl font-bold text-slate-500';
+            dbProgressBar.style.width = '0%';
+            warningOverlay.classList.add('opacity-0', 'pointer-events-none');
+            
+            // Clear canvas
+            canvasCtx.clearRect(0, 0, canvas.width, canvas.height);
+        }
+
+        // Main Audio Processing Loop
+        function processAudioLoop() {
+            if (!isMeasuring || isSimulation || !analyser) return;
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteTimeDomainData(dataArray);
+
+            // Calculate Root Mean Square (RMS) for Volume
+            let sumSquares = 0;
+            for (let i = 0; i < bufferLength; i++) {
+                const norm = (dataArray[i] - 128) / 128; // Normalize to [-1, 1]
+                sumSquares += norm * norm;
+            }
+            const rms = Math.sqrt(sumSquares / bufferLength);
+
+            // Map RMS value to approximate Sound Pressure Level Decibels (dB)
+            let calculatedDb = Math.round(30 + (rms * 130) + sensitivityOffset);
+            calculatedDb = Math.max(30, Math.min(100, calculatedDb)); // Clamp between 30 and 100 dB
+
+            // Update UI with calculated dB
+            updateDisplay(calculatedDb);
+
+            // Record Statistics
+            updateStats(calculatedDb);
+
+            // Request next frame
+            setTimeout(() => {
+                if (isMeasuring && !isSimulation) requestAnimationFrame(processAudioLoop);
+            }, 80); // ~12 fps loop
+        }
+
+        // UI Visual Update
+        function updateDisplay(db) {
+            dbValueEl.textContent = db;
+            overlayDbVal.textContent = db;
+
+            // Calculate percentage for progress bar (30dB = 0%, 100dB = 100%)
+            const percent = Math.min(100, Math.max(0, ((db - 30) / 70) * 100));
+            dbProgressBar.style.width = `${percent}%`;
+
+            // State Evaluation
+            const isExceeded = db >= thresholdDb;
+            const isWarningZone = db >= (thresholdDb - 7) && !isExceeded;
+
+            if (isExceeded) {
+                // RED ALERT STATE
+                dbValueEl.className = 'text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter text-rose-500 animate-pulse';
+                statusMessageEl.textContent = '🚨 소음 초과! 복도에서 조용히 해주세요';
+                statusMessageEl.className = 'mt-2 text-xl md:text-3xl font-bold text-rose-500';
+                dbProgressBar.className = 'h-full bg-rose-500 rounded-full transition-all duration-150';
+                
+                // Show Warning Overlay
+                warningOverlay.classList.remove('opacity-0', 'pointer-events-none');
+
+                // Trigger Sound / Voice Alert
+                triggerWarningFeedback(db);
+
+            } else if (isWarningZone) {
+                // AMBER / CAUTION STATE
+                dbValueEl.className = 'text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter text-amber-400';
+                statusMessageEl.textContent = '⚠️ 소음이 높아지고 있습니다';
+                statusMessageEl.className = 'mt-2 text-xl md:text-3xl font-bold text-amber-400';
+                dbProgressBar.className = 'h-full bg-amber-400 rounded-full transition-all duration-150';
+                
+                warningOverlay.classList.add('opacity-0', 'pointer-events-none');
+
+            } else {
+                // GREEN / SAFE STATE
+                dbValueEl.className = 'text-7xl sm:text-8xl md:text-9xl font-black tracking-tighter text-emerald-400';
+                statusMessageEl.textContent = '쾌적하고 조용한 복도 상태 🌿';
+                statusMessageEl.className = 'mt-2 text-xl md:text-3xl font-bold text-emerald-400';
+                dbProgressBar.className = 'h-full bg-emerald-500 rounded-full transition-all duration-150';
+
+                warningOverlay.classList.add('opacity-0', 'pointer-events-none');
+            }
+        }
+
+        // Trigger Sound / Voice Feedback (Debounced)
+        function triggerWarningFeedback(db) {
+            const now = Date.now();
+            if (now - lastWarningTime > WARNING_COOLDOWN_MS) {
+                lastWarningTime = now;
+                warningCount++;
+                statWarningCount.textContent = `${warningCount} 회`;
+
+                // Play Chime sound if enabled
+                if (chimeEnabled) {
+                    playChimeSound();
+                }
+
+                // Play Voice TTS if enabled
+                if (voiceEnabled) {
+                    setTimeout(() => {
+                        playVoiceWarning();
+                    }, chimeEnabled ? 600 : 0);
+                }
+            }
+        }
+
+        // Web Audio Synthesized Chime Bell
+        function playChimeSound() {
+            try {
+                const ctx = audioContext || new (window.AudioContext || window.webkitAudioContext)();
+                if (ctx.state === 'suspended') ctx.resume();
+
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, now); // C5
+                osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.2); // E5
+                osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.4); // G5
+
+                gain.gain.setValueAtTime(0.3, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+
+                osc.start(now);
+                osc.stop(now + 0.8);
+            } catch (e) {
+                console.error("Audio Chime Error", e);
+            }
+        }
+
+        // Text-to-Speech Voice Warning
+        function playVoiceWarning() {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utterance = new SpeechSynthesisUtterance("쉿, 수업 중입니다. 복도에서 조용히 해주세요.");
+                utterance.lang = 'ko-KR';
+                utterance.rate = 1.0;
+                utterance.pitch = 1.1;
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        // Canvas Visualizer
+        function drawVisualizer() {
+            if (!isMeasuring || isSimulation || !analyser) return;
+
+            animFrameId = requestAnimationFrame(drawVisualizer);
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteFrequencyData(dataArray);
+
+            const width = canvas.width = canvas.clientWidth;
+            const height = canvas.height = canvas.clientHeight;
+
+            canvasCtx.clearRect(0, 0, width, height);
+
+            const barWidth = (width / bufferLength) * 2.5;
+            let barHeight;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                barHeight = (dataArray[i] / 255) * height;
+                const hue = 160 - (dataArray[i] / 255) * 160;
+                canvasCtx.fillStyle = `hsl(${hue}, 80%, 50%)`;
+                canvasCtx.fillRect(x, height - barHeight, barWidth, barHeight);
+                x += barWidth + 2;
+            }
+        }
+
+        function drawSimulatedVisualizer(db) {
+            const width = canvas.width = canvas.clientWidth;
+            const height = canvas.height = canvas.clientHeight;
+            canvasCtx.clearRect(0, 0, width, height);
+
+            const barCount = 30;
+            const barWidth = width / barCount - 2;
+            const intensity = (db - 30) / 70;
+
+            for (let i = 0; i < barCount; i++) {
+                const randomH = Math.random() * height * intensity;
+                const hue = 160 - intensity * 160;
+                canvasCtx.fillStyle = `hsl(${hue}, 80%, 50%)`;
+                canvasCtx.fillRect(i * (barWidth + 2), height - randomH, barWidth, randomH);
+            }
+        }
+
+        // Update Threshold UI Position Marker
+        function updateThresholdUI() {
+            thresholdValDisplay.textContent = `${thresholdDb} dB`;
+            thresholdMarkerText.textContent = `기준: ${thresholdDb} dB`;
+            
+            const percent = Math.min(100, Math.max(0, ((thresholdDb - 30) / 70) * 100));
+            thresholdMarkerLine.style.left = `${percent}%`;
+        }
+
+        // Event Listeners for Threshold Slider
+        thresholdRange.addEventListener('input', (e) => {
+            thresholdDb = parseInt(e.target.value);
+            currentPresetLabel.textContent = `현재 설정: 사용자 지정 (${thresholdDb} dB)`;
+            
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.className = 'preset-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 text-center transition';
+            });
+
+            updateThresholdUI();
+        });
+
+        // Event Listeners for Sensitivity Slider
+        sensitivityRange.addEventListener('input', (e) => {
+            sensitivityOffset = parseInt(e.target.value);
+            const sign = sensitivityOffset > 0 ? '+' : '';
+            sensitivityValDisplay.textContent = `${sign}${sensitivityOffset} dB`;
+        });
+
+        // Preset Button Handler
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const presetVal = parseInt(btn.getAttribute('data-preset'));
+                thresholdDb = presetVal;
+                thresholdRange.value = presetVal;
+
+                document.querySelectorAll('.preset-btn').forEach(b => {
+                    b.className = 'preset-btn px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-slate-300 border border-slate-700 text-center transition';
+                });
+                btn.className = 'preset-btn active-preset px-3 py-2 rounded-xl bg-indigo-600/30 border border-indigo-500 text-xs font-semibold text-indigo-200 text-center transition';
+
+                const labelNames = { 55: '시험/수업시간 (55 dB)', 65: '일반 쉬는시간 (65 dB)', 75: '점심시간 (75 dB)' };
+                currentPresetLabel.textContent = `현재 설정: ${labelNames[presetVal] || presetVal + ' dB'}`;
+
+                updateThresholdUI();
+                showToast(`기준 소음이 ${presetVal} dB로 설정되었습니다.`, 'info');
+            });
+        });
+
+        // Sound Toggle Switch Listeners
+        voiceToggle.addEventListener('change', (e) => voiceEnabled = e.target.checked);
+        chimeToggle.addEventListener('change', (e) => chimeEnabled = e.target.checked);
+
+        // Modals & Buttons Handlers
+        function openErrorModal() {
+            errorModal.classList.remove('opacity-0', 'pointer-events-none');
+            errorModal.classList.add('opacity-100');
+        }
+
+        function closeErrorModal() {
+            errorModal.classList.remove('opacity-100');
+            errorModal.classList.add('opacity-0', 'pointer-events-none');
+        }
+
+        closeModalBtn.addEventListener('click', closeErrorModal);
+        useSimModeBtn.addEventListener('click', () => {
+            closeErrorModal();
+            startSimulationMode();
+        });
+        simModeBtn.addEventListener('click', startSimulationMode);
+        simToggleBtn.addEventListener('click', startSimulationMode);
+
+        // Device change listener
+        audioDeviceSelect.addEventListener('change', () => {
+            if (isMeasuring && !isSimulation) {
+                startMeasurement(); // restart with selected device
+            }
+        });
+
+        // Fullscreen Toggle
+        fullscreenBtn.addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(() => {
+                    showToast('전체화면 모드를 지원하지 않는 브라우저입니다.', 'error');
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        });
+
+        // Update Statistics
+        function updateStats(db) {
+            if (db > maxDbRecorded) {
+                maxDbRecorded = db;
+                statMaxDb.innerHTML = `${maxDbRecorded} <span class="text-xs">dB</span>`;
+            }
+
+            dbHistory.push(db);
+            if (dbHistory.length > 50) dbHistory.shift();
+            
+            const avg = Math.round(dbHistory.reduce((a, b) => a + b, 0) / dbHistory.length);
+            statAvgDb.innerHTML = `${avg} <span class="text-xs">dB</span>`;
+        }
+
+        // Helper Toast Notification
+        function showToast(message, type = 'info') {
+            const toast = document.getElementById('toast');
+            const toastMsg = document.getElementById('toastMsg');
+            const toastIcon = document.getElementById('toastIcon');
+
+            toastMsg.textContent = message;
+
+            if (type === 'error') {
+                toastIcon.className = 'fa-solid fa-circle-exclamation text-rose-400';
+            } else if (type === 'success') {
+                toastIcon.className = 'fa-solid fa-circle-check text-emerald-400';
+            } else {
+                toastIcon.className = 'fa-solid fa-circle-info text-indigo-400';
+            }
+
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            toast.classList.add('opacity-100');
+
+            setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0', 'pointer-events-none');
+            }, 3000);
+        }
+
+        // On Load Initialization
+        window.onload = function() {
+            updateThresholdUI();
+            loadAudioDevices();
+        };
+    </script>
+</body>
+</html>
